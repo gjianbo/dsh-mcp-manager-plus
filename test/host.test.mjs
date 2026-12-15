@@ -75,7 +75,8 @@ async function boot(seed = SEED, options = {}) {
     get(name) {
       if (name === 'tools') {
         return {
-          schemas: () => toolSchemas,
+          ...(options.noSchemas ? {} : { schemas: () => toolSchemas }),
+          ...(options.getAll === undefined ? {} : { getAll: () => options.getAll }),
           guard: (guard) => {
             guards.push(guard);
             return () => {
@@ -199,6 +200,30 @@ test('lists the servers already in the patch layer, with secrets masked', async 
     assert.equal(server.env.DBX_DATA_DIR, 'E:\\tools\\DBX_x64-portable\\data');
     assert.notEqual(server.env.DBX_API_TOKEN, 's3cret', 'a credential must never reach the browser');
     assert.equal(body.writable, true);
+  } finally {
+    app.dispose();
+  }
+});
+
+test('tool listing falls back to ctx.tools.getAll() when schemas() is gone (DSH 0.3.0)', async () => {
+  const app = await boot(SEED, {
+    noSchemas: true,
+    getAll: [
+      { name: 'mcp__dbx__query', description: 'Query rows' },
+      { name: 'mcp__dbx__tables', description: 'List tables' },
+      { name: 'unrelated_tool', description: 'Not part of the server' },
+    ],
+  });
+  try {
+    const { status, body } = await app.request('GET', '/servers');
+    assert.equal(status, 200);
+    const server = body.servers.find((s) => s.serverName === 'dbx');
+    assert.ok(server);
+    assert.equal(server.live.toolCount, 2);
+    assert.deepEqual(
+      server.live.tools.map((t) => t.name),
+      ['query', 'tables'],
+    );
   } finally {
     app.dispose();
   }
